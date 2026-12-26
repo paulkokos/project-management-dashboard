@@ -94,6 +94,7 @@ class MilestoneAPITests(TestCase):
             "description": "New phase",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
@@ -109,6 +110,7 @@ class MilestoneAPITests(TestCase):
             "description": "By team",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
@@ -123,6 +125,7 @@ class MilestoneAPITests(TestCase):
             "description": "Not allowed",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
@@ -165,6 +168,7 @@ class MilestoneAPITests(TestCase):
             "description": "Test activity",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
@@ -406,7 +410,12 @@ class MilestoneAPITests(TestCase):
     def test_milestone_without_description(self):
         """Milestone can be created without description"""
         self.client.force_authenticate(user=self.owner)
-        data = {"title": "No Description", "progress": 0, "project_id": self.project.id}
+        data = {
+            "title": "No Description",
+            "progress": 0,
+            "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
+        }
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
         )
@@ -421,6 +430,7 @@ class MilestoneAPITests(TestCase):
             "title": "Another Milestone",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
@@ -443,8 +453,8 @@ class MilestoneAPITests(TestCase):
         self.milestone1.refresh_from_db()
         assert self.milestone1.progress == 100
 
-    def test_milestone_due_date_past(self):
-        """Milestone can have past due date"""
+    def test_milestone_due_date_past_rejected(self):
+        """A new milestone cannot have a due date in the past"""
         self.client.force_authenticate(user=self.owner)
         past_date = (datetime.now().date() - timedelta(days=5)).isoformat()
         data = {
@@ -456,4 +466,5 @@ class MilestoneAPITests(TestCase):
         response = self.client.post(
             "/api/milestones/?project_id=" + str(self.project.id), data
         )
-        assert response.status_code == status.HTTP_201_CREATED
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert not Milestone.objects.filter(title="Past Milestone").exists()

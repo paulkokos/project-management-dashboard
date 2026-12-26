@@ -358,6 +358,7 @@ class PermissionTests(TestCase):
             "title": "Owner Milestone",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             f"/api/milestones/?project_id={self.project.id}", data
@@ -372,6 +373,7 @@ class PermissionTests(TestCase):
                 "title": f"{user.username} Milestone",
                 "progress": 0,
                 "project_id": self.project.id,
+                "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
             }
             response = self.client.post(
                 f"/api/milestones/?project_id={self.project.id}", data
@@ -387,6 +389,7 @@ class PermissionTests(TestCase):
             "title": "Unauthorized Milestone",
             "progress": 0,
             "project_id": self.project.id,
+            "due_date": (datetime.now().date() + timedelta(days=30)).isoformat(),
         }
         response = self.client.post(
             f"/api/milestones/?project_id={self.project.id}", data
