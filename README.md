@@ -1,320 +1,143 @@
 # Project Management Dashboard
 
-A comprehensive full-stack project management application with real-time updates, advanced filtering, and modern infrastructure.
+A full-stack project management application: a Django REST API with WebSocket updates, and a React + TypeScript single-page app.
 
-## Project Overview
+## Features
 
-This project implements a complete project management system with the following features:
+### Projects
+- Create, read, update and soft-delete projects, with restore
+- Pagination, sorting and filtering (status, health, owner, tags)
+- Status (active, on hold, completed, archived) and health (healthy, at risk, critical)
+- Optimistic concurrency control with ETags (a stale update gets 409)
+- Bulk status and tag updates in one transaction
+- Changelog and activity history for every project
 
-### Task 1A: Web Application
-- **Frontend**: React-based SPA with responsive design
-- **Backend**: Django REST API with Python
-- **Features**:
-  - Project CRUD with pagination, sorting, and filtering
-  - Soft delete with recovery
-  - Real-time updates via WebSocket
-  - Free-text search with full-text indexing
-  - Bulk operations with optimistic concurrency
-  - Project detail views with team roster and milestones
-  - Activity tracking and events
+### Teams and milestones
+- Team roster with roles and capacity
+- Milestones with due dates and progress
+- Access rules: the owner and team members see a project; other users get 404, so a project's existence is not revealed. Members without the needed permission get 403.
 
-### Task 1B: Deployment
-- Nginx-based deployment configuration
-- SSL/TLS support
-- Load balancing ready
+### Tasks and comments
+- Tasks with status, priority, assignee, milestone and subtasks
+- Threaded comments on projects; only the author can edit, the author or an admin can delete
 
-### Task 2: CI/CD Pipeline
-- GitHub Actions for version control and automation
-- Jenkins integration ready
-- Automated testing and deployment
+### Search
+- Search and autocomplete over project titles, descriptions, owner and tags, through django-haystack
+- Status, health and owner filters, facet counts and pagination; access rules are applied in the database, so users only find projects they can see
+- The default configuration uses haystack's simple backend, which matches text with database queries. The Elasticsearch settings do not work yet (see [Known limitations](#known-limitations))
 
-### Task 3A: Containerization
-- Docker & Docker Compose setup
-- Kubernetes manifests (K8s)
-- Container registry ready
+### Real-time updates
+- WebSocket endpoint `ws/notifications/` (Django Channels, JWT in the query string)
+- Clients subscribe to a project and receive project, milestone, task and team changes; the server checks project access before subscribing
 
-### Task 3B: Package Publishing
-- Frontend components packaged for NPM
-- Backend utilities packaged for PIP
+## Technology
 
-## Project Structure
+| Area | Used |
+|------|------|
+| Backend | Python 3.12, Django 5.2, Django REST Framework 3.16, Simple JWT, Channels 4.3 with Redis, Daphne |
+| Frontend | React 19, TypeScript 5.7, Vite 7, TanStack Query 5, Zustand 5, Axios, Tailwind CSS 4 |
+| Data | PostgreSQL (SQLite for quick local tests), Redis (cache and channel layer) |
+| Tests | pytest, pytest-django, pytest-asyncio; Vitest and Testing Library |
+| Delivery | Docker (multi-stage, non-root images), Docker Compose, Kubernetes manifests, GitHub Actions |
+
+Exact versions are pinned in `backend/requirements.txt` and `frontend/package.json`.
+
+## Project structure
 
 ```
-.
-├── backend/                 # Django REST API
-│   ├── manage.py
-│   ├── requirements.txt
-│   ├── config/              # Django settings
-│   ├── projects/            # Projects app (models, views, serializers)
-│   ├── core/                # Core utilities
-│   ├── websocket_service/   # Real-time updates
-│   └── tests/
-├── frontend/                # React SPA
-│   ├── src/
-│   ├── public/
-│   ├── package.json
-│   └── .env.example
-├── deployment/
-│   ├── docker/              # Docker configurations
-│   ├── nginx/               # Nginx configurations
-│   └── k8s/                 # Kubernetes manifests
-├── ci-cd/
-│   ├── github/              # GitHub Actions workflows
-│   └── jenkins/             # Jenkins pipeline
-├── packages/
-│   ├── frontend/            # NPM-ready components
-│   └── backend/             # PIP-ready utilities
-├── docs/                    # Documentation
-├── docker-compose.yml       # Local development setup
-└── README.md
+backend/              Django project
+  config/             settings, URLs, ASGI
+  projects/           projects, teams, milestones, tasks, comments, search
+  core/               auth views, health check, notifications WebSocket consumer
+  websocket_service/  broadcast helpers (its own consumers are not routed yet)
+frontend/             React SPA
+deployment/
+  docker/             Dockerfiles (production and development)
+  k8s/                Kubernetes manifests (secret.yaml is a template)
+packages/             reusable packages: search-components, ui-components (npm), search-utils (PyPI)
+ci-cd/jenkins/        Jenkins pipeline (GitHub Actions is the main CI)
+docs/                 guides and API notes
+future-architecture/  ideas only, not implemented (see below)
 ```
 
-## Quick Start
+## Quick start
 
-### Prerequisites
-- Python 3.11+
-- Node.js 22+
-- npm 10.0.0+ (compatible with CI/CD environments)
-- Docker 28.5.1+
-- Docker Compose 2.33.1+
-- (Optional) Kubernetes cluster or kind
+### Docker Compose (development, hot reload)
 
-### Local Development
-
-#### Option 1: Docker Compose (Recommended)
 ```bash
-# Development environment with hot reload
-docker-compose -f docker-compose.dev.yml up
-
-# Access:
+docker compose -f docker-compose.dev.yml up
 # Frontend: http://localhost:5173
-# Backend: http://localhost:8000
-# API Docs: http://localhost:8000/api/docs/
+# Backend:  http://localhost:8000/api/
 ```
 
-#### Option 2: Manual Setup
-1. Clone the repository and navigate to the project:
+### Docker Compose (production images)
+
 ```bash
-cd project-management-dashboard
+cp .env.production.example .env      # then set a real SECRET_KEY and passwords
+docker compose up --build
+# Frontend: http://localhost:3000
+# Backend:  http://localhost:8000/api/   (health: /api/health/)
 ```
 
-2. Set up backend:
+The backend refuses to start with `DEBUG=False` unless `SECRET_KEY` is set to a real value. Generate one with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+### Manual setup
+
 ```bash
 cd backend
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver 0.0.0.0:8000
+DEBUG=True python manage.py migrate
+DEBUG=True python manage.py runserver 0.0.0.0:8000
 ```
 
-3. Set up frontend (new terminal):
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-#### Option 3: Production Docker Build
+### Kubernetes
+
+See [docs/DOCKER_DESKTOP_DEPLOYMENT.md](docs/DOCKER_DESKTOP_DEPLOYMENT.md). Create the secrets with `kubectl create secret` as shown in `deployment/k8s/secret.yaml`; do not apply that file with real values in it.
+
+## Running the tests
+
 ```bash
-docker-compose up --build
+# Backend, against SQLite
+cd backend && TESTING=true DEBUG=True pytest
+
+# Frontend
+cd frontend && npm test -- --run
 ```
 
-#### Option 4: Kubernetes Deployment on Docker Desktop
-```bash
-# Docker Desktop Kubernetes must be enabled
-# See docs/DOCKER_DESKTOP_DEPLOYMENT.md for complete setup
+CI runs the backend suite on PostgreSQL with `DEBUG=False`, and the frontend tests, lint and build. A failing test fails the build.
 
-# 1. Install Helm and add repos
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
-helm repo add jetstack https://charts.jetstack.io
-helm repo update
+Current counts: 245 backend tests and 579 frontend tests, all passing.
 
-# 2. Install Nginx Ingress Controller
-helm install nginx-ingress ingress-nginx/ingress-nginx \
-  --namespace ingress-nginx --create-namespace \
-  --set controller.service.type=LoadBalancer --wait
+## Known limitations
 
-# 3. Install cert-manager
-helm install cert-manager jetstack/cert-manager \
-  --namespace cert-manager --create-namespace \
-  --set installCRDs=true --wait
+- **Elasticsearch:** `HAYSTACK_BACKEND=elasticsearch` selects haystack's Elasticsearch 1.x engine, which does not load with the pinned `elasticsearch` 9.x client. Search therefore runs on the simple backend.
+- **Comment WebSocket:** the frontend hook `useCommentWebSocket` connects to `ws/comments/<id>/`, but no such route exists yet; comments update when the list is refetched.
+- **Type check:** `tsc --noEmit` reports 19 errors in the frontend (the Vite build does not type-check, so the build succeeds).
+- No API documentation endpoint is served (the `/api/docs/` route is disabled).
+- Celery is configured but no background tasks are defined.
 
-# 4. Build Docker images
-docker build -f deployment/docker/Dockerfile.backend -t project-dashboard-backend:latest .
-docker build -f deployment/docker/Dockerfile.frontend -t project-dashboard-frontend:latest .
+## Future architecture (not implemented)
 
-# 5. Create namespace and deploy
-kubectl create namespace project-dashboard
-kubectl apply -f deployment/k8s/configmap.yaml
-kubectl apply -f deployment/k8s/secret.yaml
-kubectl apply -f deployment/k8s/postgres.yaml
-kubectl apply -f deployment/k8s/redis.yaml
-kubectl apply -f deployment/k8s/backend.yaml
-kubectl apply -f deployment/k8s/frontend.yaml
-kubectl apply -f deployment/k8s/ingress.yaml
-
-# 6. Verify deployment
-kubectl get pods -n project-dashboard -w
-
-# Access application
-# Frontend: http://localhost
-# Backend:  http://localhost/api
-# Admin:    http://localhost/admin
-```
-
-**For detailed deployment instructions, see [docs/DOCKER_DESKTOP_DEPLOYMENT.md](docs/DOCKER_DESKTOP_DEPLOYMENT.md)**
-
-## Technology Stack
-
-### Backend
-- **Django 5.1.3**: Web framework
-- **Django REST Framework 3.14.0**: API framework
-- **PostgreSQL 15-alpine**: Primary database
-- **Celery 5.4.0**: Async task queue
-- **Django Channels 4.1.0**: WebSocket support
-- **Daphne 4.1.2**: ASGI server
-- **Python 3.11**: Runtime
-
-### Frontend
-- **React 19.0.0**: UI framework with latest JSX transform
-- **TypeScript 5.7.2**: Type safety
-- **Vite 7.1.0+**: Build tool and dev server
-- **Axios 1.7.7**: HTTP client with interceptor support
-- **React Query 5.55.0**: Data fetching and caching
-- **Zustand 5.0.1**: State management
-- **Tailwind CSS 4.0.1**: Styling framework
-- **Native WebSocket API**: Real-time updates (no Socket.IO framework)
-- **Node.js 22+**: Runtime (LTS)
-- **npm 10.0.0+**: Package manager
-
-### Code Quality
-- **ESLint 9.16.0**: JavaScript linting
-- **TypeScript ESLint 8.16.0**: TypeScript linting
-- **Prettier 3.3.3**: Code formatting
-- **Pytest 8.0.2**: Python testing
-- **Vitest 4.0.1**: Frontend testing
-
-### DevOps
-- **Docker 28.5.1**: Containerization
-- **Docker Compose 3.9**: Local orchestration
-- **Kubernetes (kind)**: Container orchestration
-- **Redis 7-alpine**: Caching and message broker
-- **PostgreSQL 15-alpine**: Full-text search capability
-- **GitHub Actions**: CI/CD
-- **Jenkins**: Alternative CI/CD
-
-## Features Documentation
-
-### 1. Project Management
-- Full CRUD operations
-- Pagination, sorting, filtering
-- Soft delete with recovery
-- Status tracking (Active, Archived, On Hold, Completed)
-- Health indicators (Healthy, At Risk, Critical)
-
-### 2. Advanced Search
-- Full-text search across project titles, descriptions, and tags using Elasticsearch
-- Elasticsearch integration via django-haystack for production-grade search
-- Faceted search with filtering by status, health, and owner
-- Real-time search suggestions and autocomplete
-- Search results pagination and relevance-based ranking
-
-### 3. Real-Time Updates
-- WebSocket connection management
-- Incremental updates to all connected clients
-- Activity event streaming
-- Progress updates
-
-### 4. Bulk Operations
-- Atomic status/tag updates
-- Optimistic concurrency control (ETags)
-- Transactional consistency
-
-### 5. Team & Milestones
-- Team roster with roles and capacity
-- Milestone tracking with progress calculations
-- Activity history
+`future-architecture/` holds design notes and ideas for a larger system (microservices, AWS, Terraform). None of it is implemented or used by this application.
 
 ## Documentation
 
-### Project Overview
-- **[IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)** - Complete implementation status and feature coverage
-- **[PROJECT_CARD_REQUIREMENTS.md](docs/PROJECT_CARD_REQUIREMENTS.md)** - Project card requirements analysis
-
-### Getting Started
-- **[SETUP_GUIDE.md](docs/SETUP_GUIDE.md)** - Complete setup instructions for local and Docker environments
-- **[DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md)** - Backend and frontend development workflows
-
-### Deployment
-- **[DOCKER_DESKTOP_DEPLOYMENT.md](docs/DOCKER_DESKTOP_DEPLOYMENT.md)** - Complete K8s deployment guide for Docker Desktop
-- **[DEPLOYMENT_STATUS.md](docs/DEPLOYMENT_STATUS.md)** - Current deployment status and next steps
-- **[INFRASTRUCTURE_SUMMARY.md](docs/INFRASTRUCTURE_SUMMARY.md)** - Infrastructure and deployment overview
-
-### Features & API
-- **[SEARCH_GUIDE.md](docs/SEARCH_GUIDE.md)** - Elasticsearch full-text search implementation and API
-- **[FRONTEND_SEARCH_GUIDE.md](docs/FRONTEND_SEARCH_GUIDE.md)** - Frontend search UI components and implementation
-- **[SEARCH_IMPLEMENTATION_SUMMARY.md](docs/SEARCH_IMPLEMENTATION_SUMMARY.md)** - Complete search feature overview
-
-### Packages & Reusable Components
-- **[PACKAGES.md](docs/PACKAGES.md)** - Complete guide to NPM and PyPI packages
-  - **@paulkokos/search-components** - React search UI components (NPM)
-  - **@paulkokos/ui-components** - Dashboard UI components (NPM)
-  - **project-management-search-utils** - Django search utilities (PyPI)
-
-### Testing & Code
-- **[TESTING_GUIDE.md](docs/TESTING_GUIDE.md)** - Test suite documentation (300+ tests)
-- **[TEST_EXECUTION_GUIDE.md](docs/TEST_EXECUTION_GUIDE.md)** - Quick reference for running tests
-- **[CODE_DOCUMENTATION.md](docs/CODE_DOCUMENTATION.md)** - Deep code architecture and design
-
-## Environment Setup
-
-See `.env.example` files in backend and frontend directories for configuration options.
-
-## Deployment
-
-### Development
-```bash
-# With hot reload for frontend and backend
-docker-compose -f docker-compose.dev.yml up
-
-# Accessible at:
-# - Frontend: http://localhost:5173
-# - Backend: http://localhost:8000
-# - API Docs: http://localhost:8000/api/docs/
-```
-
-### Production
-```bash
-# Production build with optimizations
-docker-compose up --build
-
-# Accessible at:
-# - Frontend: http://localhost:3000
-# - Backend: http://localhost:8000
-# - API Docs: http://localhost:8000/api/docs/
-```
-
-**Note**: See `deployment/` directory for detailed production configurations including:
-- Nginx reverse proxy setup
-- SSL/TLS configuration
-- Kubernetes manifests
-- Load balancing setup
-
-## API Documentation
-
-API documentation available at `/api/docs/` when backend is running.
-
-## Contributing
-
-1. Create feature branches
-2. Follow code style guidelines
-3. Add tests for new features
-4. Update documentation
-
-## Corners Cut & Production Considerations
-
-See `docs/CORNERS_CUT.md` for details on what was simplified for this MVP and what would be enhanced for production.
+- [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md), [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md)
+- [docs/API_GUIDE.md](docs/API_GUIDE.md), [docs/COMMENTS_API.md](docs/COMMENTS_API.md), [docs/WEBSOCKET_GUIDE.md](docs/WEBSOCKET_GUIDE.md)
+- [docs/SEARCH_GUIDE.md](docs/SEARCH_GUIDE.md), [docs/PACKAGES.md](docs/PACKAGES.md)
+- [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
+- [SECURITY.md](SECURITY.md)
 
 ## License
 

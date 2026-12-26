@@ -4,23 +4,24 @@ Complete overview of all implemented features, packages, and remaining considera
 
 ## Executive Summary
 
-**Status**: Production-Ready with Optional Enhancements
+**Status**: working application; see "Known limitations" in the README.
 
-The project management dashboard is fully functional with:
--  Complete CRUD operations for projects
--  Advanced full-text search with Elasticsearch
--  Real-time updates via WebSocket
--  Team management and collaboration
--  Comprehensive test coverage (300+ tests)
--  Kubernetes-ready Docker deployment
--  Publishable NPM and PyPI packages
--  Complete API documentation
+What works today:
+-  CRUD for projects, with soft delete, restore and ETag concurrency control
+-  Search with django-haystack (simple backend; the Elasticsearch engine does not load yet)
+-  Real-time updates via WebSocket, with a project access check on subscribe
+-  Team management, milestones, tasks and comments
+-  Tests: 245 backend, 579 frontend, all passing and enforced in CI
+-  Docker images (multi-stage, non-root) and Kubernetes manifests
+-  Package sources for npm and PyPI, with a publish workflow
+
+Not available: an API documentation endpoint (`/api/docs/` is disabled).
 
 ---
 
 ## Core Features - COMPLETE 
 
-### 1. Project Management (Task 1A)
+### 1. Project Management
 
 #### Basic CRUD Operations
 -  Create projects with metadata
@@ -88,18 +89,18 @@ The project management dashboard is fully functional with:
 
 ---
 
-### 3. Search Functionality (Task 1A)
+### 3. Search
 
-#### Backend Search (Elasticsearch)
+#### Backend Search (django-haystack)
 -  Full-text search across project titles
 -  Full-text search across descriptions
 -  Tag-based search
 -  Activity and milestone indexing
 -  Faceted search (status, health, owner filters)
 -  Pagination support (configurable page size)
--  Search relevance ranking (BM25 algorithm)
+-  Relevance order from the search backend
 -  Permission-aware result filtering
--  RealtimeSignalProcessor for automatic indexing
+-  RealtimeSignalProcessor configured for the Elasticsearch mode
 -  Autocomplete suggestions (prefix matching)
 
 #### Frontend Search UI
@@ -113,7 +114,12 @@ The project management dashboard is fully functional with:
 -  Result metadata display
 
 #### Search Implementation Approach
-- **Technology**: Elasticsearch 8.0+ with django-haystack abstraction
+- **Technology**: django-haystack. The default and currently working backend is
+  haystack's simple backend (text matching through database queries). The
+  Elasticsearch mode selects haystack's Elasticsearch 1.x engine, which does not
+  load with the pinned elasticsearch 9.x client, so it is not usable yet.
+- **Access control** and filters run as database queries on the matched ids, so
+  they do not depend on the search backend.
 - **Why Elasticsearch**:
   - Production-grade full-text search capabilities
   - Horizontal scalability for large datasets
@@ -123,11 +129,11 @@ The project management dashboard is fully functional with:
 - **Alternative Considered**: PostgreSQL full-text search (not chosen - limited for large scale)
 
 #### Status
-**Fully Implemented with 109 Tests** - Search is production-ready
+**Working on the simple backend, 24 tests.** Elasticsearch support needs a backend upgrade.
 
 ---
 
-### 4. Real-Time Updates (Task 1A)
+### 4. Real-Time Updates
 
 #### WebSocket Implementation
 -  Native WebSocket API (not Socket.IO framework)
@@ -149,15 +155,14 @@ The project management dashboard is fully functional with:
 
 ---
 
-### 5. Deployment (Task 1B)
+### 5. Deployment
 
 #### Docker & Containers
 -  Multi-stage Dockerfile for backend
--  Multi-stage Dockerfile for frontend
+-  Multi-stage Dockerfile for frontend; both images run as a non-root user
 -  Docker Compose for development
 -  Docker Compose for production
 -  Container registry configuration
--  Image optimization (backend 1.53GB, frontend 257MB)
 
 #### Kubernetes Deployment
 -  Kubernetes manifests (YAML)
@@ -170,44 +175,36 @@ The project management dashboard is fully functional with:
 -  ConfigMap for configuration
 -  Secrets for sensitive data
 
-#### Nginx Configuration
--  Reverse proxy setup
--  Load balancing ready
--  SSL/TLS support
--  API routing
--  Static file serving
--  CORS headers configuration
+#### Ingress
+-  Kubernetes ingress through ingress-nginx, with cert-manager for TLS
+-  No standalone Nginx configuration is included
 
 #### Status
 **Fully Implemented** - Docker Desktop K8s deployment documented and ready
 
 ---
 
-### 6. Testing (Task 2)
+### 6. Testing
 
 #### Backend Tests
--  Unit tests for models (100+ tests)
--  Integration tests for API endpoints (120+ tests)
--  Search functionality tests (24 tests)
--  Permission-based access tests
--  Soft delete recovery tests
--  Concurrency control tests
-- **Total**: ~300+ tests
+-  Model, API, permission, search, changelog and workflow tests
+-  WebSocket consumer tests, including project access on subscribe
+-  Settings tests (no insecure SECRET_KEY in production)
+- **Total**: 245 tests, run in CI on PostgreSQL with DEBUG=False
 
 #### Frontend Tests
--  React component tests (85+ tests)
+-  579 tests (Vitest and Testing Library)
+-  React component tests
 -  Search UI component tests
 -  API service tests
 -  User interaction tests
--  Snapshot tests for styling
 
 #### Test Coverage
-- **Backend**: ~85% code coverage
-- **Frontend**: ~80% code coverage
-- **Total**: 300+ tests passing
+- Coverage reports are produced in CI (pytest-cov, Vitest coverage); no
+  coverage target is enforced.
 
 #### Status
-**Comprehensive Test Suite** - Continuous integration ready
+**All tests pass, and a failing test fails CI.**
 
 ---
 
@@ -256,7 +253,7 @@ The project management dashboard is fully functional with:
 - **Framework**: Django 5.0+ REST Framework
 - **Database**: PostgreSQL 15+ for relational data
 - **Cache**: Redis for caching and queues
-- **Search**: Elasticsearch 8.0+ with django-haystack
+- **Search**: django-haystack (simple backend; Elasticsearch mode not working yet)
 - **Real-time**: Django Channels with Daphne
 - **Task Queue**: Celery optional (configured but not required)
 - **ASGI**: Daphne server
@@ -270,7 +267,7 @@ The project management dashboard is fully functional with:
 - **Observability**: Logging configured, monitoring ready
 
 #### Status
-**Full Stack Implemented** - Production-ready architecture
+**Full stack implemented.** See the README for known limitations.
 
 ---
 
@@ -318,7 +315,7 @@ The project management dashboard is fully functional with:
 1.  Project CRUD operations
 2.  User authentication
 3.  Team management with RBAC
-4.  Full-text search (Elasticsearch)
+4.  Text search (django-haystack, simple backend)
 5.  Real-time WebSocket updates
 6.  Responsive UI
 7.  Deployment ready
@@ -465,7 +462,7 @@ The project management dashboard is fully functional with:
 -  Environment variable configuration
 -  Secrets management in Kubernetes
 -  Docker image scanning ready
--  Security headers in nginx
+-  Security headers set by Django (HSTS, secure cookies, HTTPS redirect) when DEBUG=False
 
 ### See Also
 - docs/security-posture.md - Comprehensive security documentation
@@ -542,7 +539,7 @@ Test Types:
 - [x] Deployment tested
 - [x] Disaster recovery plan (backups)
 - [x] Monitoring configured
-- [x] API documentation
+- [ ] API documentation endpoint (disabled)
 - [x] User documentation
 
 ### Production Deployment 
@@ -606,17 +603,15 @@ Test Types:
 
 ## Conclusion
 
-The Project Management Dashboard is **production-ready** with:
+The Project Management Dashboard implements its core features:
 
--  Complete feature implementation for MVP
--  Comprehensive test coverage (385+ tests)
--  Production-grade deployment (K8s ready)
--  Publishable packages (NPM + PyPI)
--  Extensive documentation (5,000+ lines)
--  Security best practices implemented
--  Scalable architecture
+-  Projects, teams, milestones, tasks, comments and search
+-  245 backend and 579 frontend tests, all passing and enforced in CI
+-  Docker images and Kubernetes manifests
+-  Package sources for npm and PyPI
 
-**Optional enhancements** are documented for future consideration, but the current implementation fulfills all core requirements and is ready for production deployment.
+Before a production deployment, the known limitations in the README need
+attention, in particular the Elasticsearch backend.
 
 ---
 
@@ -625,6 +620,6 @@ The Project Management Dashboard is **production-ready** with:
 - **Last Updated**: October 27, 2025
 - **Version**: 1.0.0
 - **Author**: Project Team
-- **Status**: Complete
+- **Status**: Updated December 2026 to match the code
 
 For detailed information, see individual feature documentation files in the `docs/` directory.
