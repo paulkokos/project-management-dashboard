@@ -488,6 +488,10 @@ class ProjectCreateUpdateSerializer(serializers.ModelSerializer):
                 data["end_date"] = None
         return super().to_internal_value(data)
 
+    def to_representation(self, instance):
+        """Answer create and update with the full project, including its id."""
+        return ProjectDetailSerializer(instance, context=self.context).data
+
 
 class ProjectBulkOperationSerializer(serializers.ModelSerializer):
     """Serializer for the ProjectBulkOperation model."""
