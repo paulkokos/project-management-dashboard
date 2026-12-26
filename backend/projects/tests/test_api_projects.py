@@ -375,7 +375,8 @@ class ProjectAPITests(TestCase):
         self.client.force_authenticate(user=other_user)
         data = {"title": "Unauthorized Update"}
         response = self.client.patch(f"/api/projects/{self.project.id}/", data)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        # Non-members get 404, not 403: the API does not reveal that the project exists.
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_update_project_admin_can_edit(self):
         """Admin can edit any project"""

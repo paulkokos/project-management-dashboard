@@ -185,7 +185,8 @@ class PermissionTests(TestCase):
         self.client.force_authenticate(user=self.unrelated_user)
         data = {"title": "Unrelated Updated"}
         response = self.client.patch(f"/api/projects/{self.project.id}/", data)
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        # Non-members get 404, not 403: the API does not reveal that the project exists.
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_admin_can_edit_any_project(self):
         """Admin can edit any project"""
@@ -224,7 +225,8 @@ class PermissionTests(TestCase):
         """Unrelated user cannot delete project"""
         self.client.force_authenticate(user=self.unrelated_user)
         response = self.client.post(f"/api/projects/{self.project.id}/soft_delete/")
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        # Non-members get 404, not 403: the API does not reveal that the project exists.
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     # ============ PROJECT RESTORE PERMISSIONS ============
 

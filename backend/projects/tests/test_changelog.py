@@ -251,7 +251,8 @@ class ChangelogTests(TestCase):
         # Non-team member should not access
         self.client.force_authenticate(user=self.viewer)
         response = self.client.get(f"/api/projects/{other_project.id}/changelog/")
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        # Non-members get 404, not 403: the API does not reveal that the project exists.
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_activity_includes_all_changelog_fields(self):
         """Test that activity serialization includes all changelog fields"""
