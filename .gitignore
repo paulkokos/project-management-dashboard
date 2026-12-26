@@ -66,9 +66,6 @@ build/
 !.env*.example
 .npmrc
 
-# Docker
-.dockerignore
-
 # OS
 *.pyc
 .DS_Store

@@ -1,0 +1,53 @@
+# Build context is the repository root (see docker-compose.yml).
+# Keep secrets, VCS data, dependencies and test output out of the images.
+
+# Version control and CI
+.git
+.github
+
+# Secrets and local environment files (example templates are kept)
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+**/.npmrc
+
+# Dependencies (installed inside the image)
+**/node_modules
+**/venv
+**/.venv
+**/env
+**/ENV
+
+# Python caches
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+
+# Test output and coverage
+**/.pytest_cache
+**/.coverage
+**/.coverage.*
+**/coverage.xml
+**/htmlcov
+**/coverage
+**/test-results
+**/playwright-report
+**/.vitest
+
+# Local build output and databases
+frontend/dist
+backend/staticfiles
+**/db.sqlite3
+**/*.log
+
+# Editors and OS files
+**/.vscode
+**/.idea
+**/*.swp
+**/.DS_Store
+
+# Not needed in any image
+docs
+future-architecture
+ci-cd
