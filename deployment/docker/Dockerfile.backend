@@ -1,47 +1,50 @@
-# Backend Dockerfile with timeout optimizations
-FROM python:3.14-slim
+# Backend image, two stages:
+#   builder - installs the Python dependencies into a virtual environment
+#   runtime - copies only that venv and the code, and runs as a non-root user
+#
+# Python 3.12: every compiled dependency publishes a wheel for it (the only
+# source packages, django-haystack and coreschema, are pure Python), so no
+# compiler is needed. If a future dependency must be compiled, install
+# build-essential in the builder stage only; it never reaches the runtime.
+
+# ---------- builder ----------
+FROM python:3.12-slim AS builder
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+COPY backend/requirements.txt /tmp/requirements.txt
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --default-timeout 300 -r /tmp/requirements.txt
+
+# ---------- runtime ----------
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+
+RUN useradd --create-home --uid 1000 appuser
+
+COPY --from=builder /opt/venv /opt/venv
 
 WORKDIR /app
+COPY --chown=appuser:appuser backend/ .
 
-# Install system dependencies with retry logic
-RUN for i in 1 2 3; do apt-get update && apt-get install -y \
-    gcc \
-    postgresql-client \
-    curl \
-    libjpeg-dev \
-    zlib1g-dev \
-    libfreetype6-dev \
-    liblcms2-dev \
-    libtiff-dev \
-    libharfbuzz0b \
-    libwebp-dev \
-    && rm -rf /var/lib/apt/lists/* && break || ([ $i -lt 3 ] && sleep 5); done
+# collectstatic only reads settings, so it gets a throwaway key for this one
+# command. The key is not stored in the image. If collectstatic fails, the
+# build fails.
+RUN SECRET_KEY=build-only-not-used-at-runtime DEBUG=False \
+    python manage.py collectstatic --noinput --clear \
+    && chown -R appuser:appuser /app/staticfiles
 
-# Install Python dependencies with extended timeout and retry
-COPY backend/requirements.txt .
-RUN for i in 1 2 3; do pip install --no-cache-dir --default-timeout 1000 -r requirements.txt && break || ([ $i -lt 3 ] && sleep 5); done
-
-# Copy application code
-COPY backend/ .
-
-# Create non-root user and set permissions (but don't switch yet)
-RUN useradd -m -u 1000 appuser && \
-    mkdir -p /app/staticfiles && \
-    chown -R appuser:appuser /app
-
-# Collect static files as root to ensure proper permissions
-RUN python manage.py collectstatic --noinput --clear 2>/dev/null || true && \
-    chown -R appuser:appuser /app/staticfiles
-
-# Switch to non-root user
 USER appuser
 
-# Expose port
 EXPOSE 8000
 
-# Health check
+# Uses Python instead of curl, so the runtime image needs no extra packages.
+# urlopen raises on any non-2xx answer, so an unhealthy app fails the check.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8000/api/health/ || exit 1
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/', timeout=5)"]
 
-# Run application
 CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
