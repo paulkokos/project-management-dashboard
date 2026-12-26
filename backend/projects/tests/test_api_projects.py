@@ -227,7 +227,7 @@ class ProjectAPITests(TestCase):
             "title": "Tagged Project",
             "description": "Has tags",
             "status": "active",
-            "tags": [self.backend_tag.id, self.frontend_tag.id],
+            "tag_ids": [self.backend_tag.id, self.frontend_tag.id],
         }
         response = self.client.post("/api/projects/", data)
         assert response.status_code == status.HTTP_201_CREATED
@@ -437,7 +437,7 @@ class ProjectAPITests(TestCase):
     def test_update_project_add_tags(self):
         """Tags can be added to project"""
         self.client.force_authenticate(user=self.owner)
-        data = {"tags": [self.backend_tag.id, self.frontend_tag.id]}
+        data = {"tag_ids": [self.backend_tag.id, self.frontend_tag.id]}
         response = self.client.patch(f"/api/projects/{self.project.id}/", data)
         assert response.status_code == status.HTTP_200_OK
         self.project.refresh_from_db()
