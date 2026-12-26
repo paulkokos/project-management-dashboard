@@ -342,7 +342,11 @@ class WorkflowIntegrationTests(TestCase):
         # Create milestone
         response = self.client.post(
             f"/api/milestones/?project_id={project.id}",
-            {"title": "Test", "progress": 0},
+            {
+                "title": "Test",
+                "progress": 0,
+                "due_date": MILESTONE_DUE_DATE.isoformat(),
+            },
         )
         operations.append("milestone_added")
 

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -175,7 +176,10 @@ class ChangelogTests(TestCase):
             activity_type="created",
             user=self.owner,
             description="Old activity",
-            created_at=datetime.now() - timedelta(days=10),
+        )
+        # created_at has auto_now_add, so it can only be back-dated with update()
+        Activity.objects.filter(pk=past_activity.pk).update(
+            created_at=timezone.now() - timedelta(days=10)
         )
 
         # Create activity now
