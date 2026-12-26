@@ -29,8 +29,6 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-
 const mockProject = {
   id: 1,
   title: 'Vaccine Development Platform',
@@ -51,6 +49,9 @@ describe('ProjectDetail Page', () => {
   const renderComponent = (user: any) => {
     // Mock the auth store
     useAuthStore.setState({ user, isAuthenticated: true });
+
+    // A fresh client per render, so cached data from one test cannot leak into the next
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     return render(
       <QueryClientProvider client={queryClient}>
