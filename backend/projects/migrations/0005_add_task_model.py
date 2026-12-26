@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("projects", "0004_activity_change_reason_activity_changed_fields_and_more"),
+        ("projects", "0005_add_comment_model"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -88,20 +88,6 @@ class Migration(migrations.Migration):
             options={
                 "ordering": ["-created_at"],
             },
-        ),
-        migrations.RemoveIndex(
-            model_name="activity",
-            name="projects_ac_user_id_2d211a_idx",
-        ),
-        migrations.RemoveIndex(
-            model_name="activity",
-            name="projects_ac_activit_54d3e1_idx",
-        ),
-        migrations.AddIndex(
-            model_name="activity",
-            index=models.Index(
-                fields=["user", "activity_type"], name="projects_ac_user_id_5cdc85_idx"
-            ),
         ),
         migrations.AddField(
             model_name="task",
