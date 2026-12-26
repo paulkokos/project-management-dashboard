@@ -2,29 +2,14 @@
 Signal handlers for Projects app
 """
 
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_save
 from django.dispatch import receiver
 
-from .models import Activity, Milestone, Project, TeamMember
+from .models import Project
 
-
-@receiver(post_save, sender=Milestone)
-def log_milestone_update(sender, instance, created, **kwargs):
-    """Log milestone creation or update"""
-    if created:
-        Activity.objects.create(
-            project=instance.project,
-            activity_type="milestone_added",
-            user=None,
-            description=f"Milestone '{instance.title}' added",
-        )
-    else:
-        Activity.objects.create(
-            project=instance.project,
-            activity_type="milestone_updated",
-            user=None,
-            description=f"Milestone '{instance.title}' updated",
-        )
+# Milestone activity is logged by MilestoneViewSet, which knows the acting
+# user. A post_save handler used to log every save a second time with
+# user=None, so each change appeared twice in the audit trail.
 
 
 @receiver(post_save, sender=Project)
