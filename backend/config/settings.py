@@ -30,8 +30,23 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Security
-SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-change-me-in-production")
 DEBUG = os.getenv("DEBUG", "False") == "True"
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+
+# Values that must never be used as a real key (placeholders from the
+# example files and the old insecure defaults)
+_PLACEHOLDER_SECRET_KEYS = {"", "REPLACE_ME", "change-me", "changeme"}
+if SECRET_KEY in _PLACEHOLDER_SECRET_KEYS or SECRET_KEY.startswith("django-insecure"):
+    if not DEBUG:
+        from django.core.exceptions import ImproperlyConfigured
+
+        raise ImproperlyConfigured(
+            "SECRET_KEY must be set to a real secret when DEBUG=False. "
+            "Generate one with: "
+            'python -c "import secrets; print(secrets.token_urlsafe(50))"'
+        )
+    # Local development only (DEBUG=True): a fixed, clearly insecure key
+    SECRET_KEY = "django-insecure-local-development-only"
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 # CORS Configuration
