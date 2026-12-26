@@ -48,10 +48,12 @@ class TestSearchAPI(TestCase):
         self.tag_backend, _ = Tag.objects.get_or_create(name="backend")
         self.tag_urgent, _ = Tag.objects.get_or_create(name="urgent")
 
-        # Create projects
+        # Create projects. Every fixture contains the word "project", because
+        # several tests use q="project" to match all of them and then check
+        # that access rules, not text matching, decide what each user sees.
         self.project1 = Project.objects.create(
             title="Mobile App Development",
-            description="Build iOS and Android applications",
+            description="Build iOS and Android applications for the mobile project",
             owner=self.owner,
             status="active",
             health="healthy",
@@ -61,7 +63,7 @@ class TestSearchAPI(TestCase):
 
         self.project2 = Project.objects.create(
             title="Backend API Development",
-            description="Create RESTful API for mobile apps",
+            description="Create RESTful API for mobile apps in this project",
             owner=self.owner,
             status="active",
             health="at_risk",
