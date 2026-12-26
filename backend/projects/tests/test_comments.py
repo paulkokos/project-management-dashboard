@@ -183,10 +183,14 @@ class CommentAPITests(TestCase):
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_list_comments_unauthorized(self):
-        """Test unrelated user cannot view project comments"""
+        """Test unrelated user cannot view project comments.
+
+        Non-members get 404, not 403, so the API does not reveal that the
+        project exists (same rule as the project endpoints).
+        """
         self.client.force_authenticate(user=self.unrelated)
         response = self.client.get(f'/api/comments/?project_id={self.project.id}')
-        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert response.status_code == status.HTTP_404_NOT_FOUND
 
     def test_list_comments_authorized(self):
         """Test project owner can list comments"""
@@ -387,3 +391,57 @@ class CommentAPITests(TestCase):
         assert response.status_code == status.HTTP_200_OK
         assert len(response.data) == 1
         assert response.data[0]['id'] == comment1.id
+
+    def test_non_member_cannot_create_comment(self):
+        """A user outside the project cannot comment on it"""
+        self.client.force_authenticate(user=self.unrelated)
+        data = {'content': 'Intruder comment', 'project_id': self.project.id}
+        response = self.client.post('/api/comments/', data)
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        assert not Comment.all_objects.filter(content='Intruder comment').exists()
+
+    def test_create_comment_invalid_project_id(self):
+        """A missing or non-numeric project id is rejected"""
+        self.client.force_authenticate(user=self.owner)
+        for project_id in ('99999', 'abc', ''):
+            response = self.client.post(
+                '/api/comments/', {'content': 'x', 'project_id': project_id}
+            )
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_non_member_cannot_retrieve_comment(self):
+        """Comments of other projects are not found by id"""
+        comment = Comment.objects.create(
+            content="Private", author=self.owner, project=self.project
+        )
+        self.client.force_authenticate(user=self.unrelated)
+        response = self.client.get(f'/api/comments/{comment.id}/')
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_deleted_comment_not_found(self):
+        """Soft-deleted comments cannot be retrieved"""
+        comment = Comment.objects.create(
+            content="Gone", author=self.owner, project=self.project
+        )
+        comment.soft_delete()
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.get(f'/api/comments/{comment.id}/')
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_superuser_can_delete_any_comment(self):
+        """A superuser can delete a comment they did not write"""
+        admin = User.objects.create_superuser(
+            username="admin", email="admin@test.com", password="testpass123"
+        )
+        comment = Comment.objects.create(
+            content="Moderated", author=self.member, project=self.project
+        )
+        self.client.force_authenticate(user=admin)
+        response = self.client.delete(f'/api/comments/{comment.id}/')
+
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        comment.refresh_from_db()
+        assert comment.deleted_at is not None

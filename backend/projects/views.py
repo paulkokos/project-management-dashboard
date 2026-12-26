@@ -8,7 +8,7 @@ from django.db.models import Count, Prefetch, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -43,7 +43,9 @@ from .permissions import (
 from .serializers import (
     ActivitySerializer,
     BulkUpdateSerializer,
+    CommentDetailSerializer,
     CommentSerializer,
+    CommentUpdateSerializer,
     MilestoneSerializer,
     ProjectBulkOperationSerializer,
     ProjectCreateUpdateSerializer,
@@ -117,7 +119,9 @@ class ProjectViewSet(viewsets.ModelViewSet):
         # Admin users can see all projects
         if not user.is_superuser:
             # Non-admin users only see projects they own or are a team member of
-            queryset = queryset.filter(Q(owner=user) | Q(team_members_details__user=user))
+            queryset = queryset.filter(
+                Q(owner=user) | Q(team_members_details__user=user)
+            )
 
         # Add prefetch_related and annotations before returning
         return (
@@ -1027,44 +1031,84 @@ class TaskViewSet(viewsets.ModelViewSet):
 
 
 class CommentViewSet(viewsets.ModelViewSet):
-    """Provides CRUD operations for Comments."""
+    """CRUD for comments.
+
+    A user only sees comments of projects they can view (owner, team member
+    or superuser). Comments of other projects answer 404, so their
+    existence is not revealed. Only the author can edit a comment; the
+    author or a superuser can delete it (soft delete).
+    """
 
     serializer_class = CommentSerializer
     permission_classes = [IsAuthenticated]
+    # The frontend expects a plain list of a project's comments
+    pagination_class = None
     filter_backends = [OrderingFilter]
     ordering_fields = ["created_at"]
     ordering = ["-created_at"]
 
-    def get_queryset(self):
-        """Get comments for projects the user has access to"""
+    def _accessible_comments(self):
         user = self.request.user
-        project_id = self.request.query_params.get("project_id")
+        comments = Comment.objects.select_related("author", "project")
+        if user.is_superuser:
+            return comments
+        return comments.filter(
+            Q(project__owner=user) | Q(project__team_members_details__user=user)
+        ).distinct()
 
-        if not project_id:
-            return Comment.objects.none()
-
+    def _get_viewable_project(self, project_id):
+        """Return the project, or raise 404 if it is missing or not viewable."""
         try:
-            project = Project.objects.get(pk=project_id)
-            # Check if user has access to this project
-            if user.is_superuser or project.owner == user or project.team_members_details.filter(user=user).exists():
-                return Comment.objects.filter(project_id=project_id).select_related("author")
-            return Comment.objects.none()
-        except Project.DoesNotExist:
-            return Comment.objects.none()
+            project = Project.objects.get(pk=int(project_id))
+        except (TypeError, ValueError, Project.DoesNotExist):
+            raise NotFound("Project not found")
+        if not can_view_project_details(self.request.user, project):
+            raise NotFound("Project not found")
+        return project
+
+    def get_queryset(self):
+        queryset = self._accessible_comments()
+        if self.action == "list":
+            project_id = self.request.query_params.get("project_id")
+            if not project_id:
+                return Comment.objects.none()
+            project = self._get_viewable_project(project_id)
+            return queryset.filter(project=project)
+        return queryset
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return CommentDetailSerializer
+        if self.action in ("update", "partial_update"):
+            return CommentUpdateSerializer
+        return CommentSerializer
 
     def create(self, request, *args, **kwargs):
-        """Create a new comment"""
-        serializer = self.get_serializer(data=request.data)
+        """Create a comment in a project the user can view."""
+        project = self._get_viewable_project(request.data.get("project_id"))
+        serializer = self.get_serializer(
+            data=request.data,
+            context={**self.get_serializer_context(), "project": project},
+        )
         serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
+        serializer.save(author=request.user, project=project)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
-    def perform_create(self, serializer):
-        """Save comment with current user as author"""
-        serializer.save(author=self.request.user)
+    def update(self, request, *args, **kwargs):
+        """Only the author can edit; each edit is counted."""
+        comment = self.get_object()
+        if comment.author != request.user:
+            raise PermissionDenied("You can only edit your own comments")
+        serializer = self.get_serializer(
+            comment, data=request.data, partial=kwargs.get("partial", False)
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        comment.mark_edited()
+        return Response(CommentSerializer(comment).data)
 
     def perform_destroy(self, instance):
-        """Soft delete comment"""
+        """Soft delete; allowed for the author or a superuser."""
         if instance.author != self.request.user and not self.request.user.is_superuser:
             raise PermissionDenied("You can only delete your own comments")
         instance.soft_delete()

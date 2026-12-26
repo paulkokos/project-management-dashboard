@@ -702,11 +702,20 @@ class TaskDetailSerializer(serializers.ModelSerializer):
         return TaskListSerializer(subtasks, many=True).data
 
 
+COMMENT_MAX_LENGTH = 5000
+
+
 class CommentSerializer(serializers.ModelSerializer):
-    """Serializer for comments with author information"""
+    """Serializer for comments with author information.
+
+    The project is set by the view from ``project_id`` after the access
+    check, so it is read-only here.
+    """
 
     author = UserSimpleSerializer(read_only=True)
+    content = serializers.CharField(max_length=COMMENT_MAX_LENGTH)
     reply_count = serializers.IntegerField(read_only=True)
+    is_edited = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Comment
@@ -717,10 +726,59 @@ class CommentSerializer(serializers.ModelSerializer):
             "author",
             "parent_comment",
             "reply_count",
+            "is_edited",
+            "edited_at",
+            "edit_count",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["created_at", "updated_at"]
+        read_only_fields = [
+            "project",
+            "edited_at",
+            "edit_count",
+            "created_at",
+            "updated_at",
+        ]
+
+    def validate_parent_comment(self, parent):
+        """A reply must belong to the same project as the comment.
+
+        Soft-deleted parents are already rejected, because the default
+        manager excludes them from the field's queryset.
+        """
+        project = self.context.get("project")
+        if (
+            parent is not None
+            and project is not None
+            and parent.project_id != project.id
+        ):
+            raise serializers.ValidationError(
+                "Parent comment belongs to a different project"
+            )
+        return parent
+
+
+class CommentUpdateSerializer(serializers.ModelSerializer):
+    """Only the content of an existing comment can change."""
+
+    content = serializers.CharField(max_length=COMMENT_MAX_LENGTH)
+
+    class Meta:
+        model = Comment
+        fields = ["content"]
+
+
+class CommentDetailSerializer(CommentSerializer):
+    """A single comment with its direct, non-deleted replies."""
+
+    replies = serializers.SerializerMethodField()
+
+    class Meta(CommentSerializer.Meta):
+        fields = CommentSerializer.Meta.fields + ["replies"]
+
+    def get_replies(self, obj):
+        replies = obj.replies.filter(deleted_at__isnull=True).order_by("created_at")
+        return CommentSerializer(replies, many=True).data
 
 
 class CommentListSerializer(serializers.ModelSerializer):
