@@ -4,7 +4,7 @@ Tests complete user journeys, data consistency, and edge cases
 Ensures Pfizer compliance for audit trails and data integrity
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from django.contrib.auth.models import User
@@ -13,6 +13,9 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from projects.models import Activity, Milestone, Project, Role, TeamMember
+
+# Milestone.due_date is required by the model
+MILESTONE_DUE_DATE = date.today() + timedelta(days=30)
 
 
 @pytest.mark.django_db
@@ -123,10 +126,16 @@ class WorkflowIntegrationTests(TestCase):
 
         # Create milestones
         milestone1 = Milestone.objects.create(
-            project=project, title="Milestone 1", progress=0
+            project=project,
+            title="Milestone 1",
+            progress=0,
+            due_date=MILESTONE_DUE_DATE,
         )
         milestone2 = Milestone.objects.create(
-            project=project, title="Milestone 2", progress=0
+            project=project,
+            title="Milestone 2",
+            progress=0,
+            due_date=MILESTONE_DUE_DATE,
         )
 
         self.client.force_authenticate(user=self.project_manager)
@@ -264,7 +273,10 @@ class WorkflowIntegrationTests(TestCase):
             title="Concurrent Test", owner=self.project_manager
         )
         milestone = Milestone.objects.create(
-            project=project, title="Test Milestone", progress=0
+            project=project,
+            title="Test Milestone",
+            progress=0,
+            due_date=MILESTONE_DUE_DATE,
         )
 
         self.client.force_authenticate(user=self.project_manager)
@@ -392,7 +404,10 @@ class WorkflowIntegrationTests(TestCase):
         # Create milestones
         for i in range(5):
             Milestone.objects.create(
-                project=project, title=f"Milestone {i+1}", progress=0
+                project=project,
+                title=f"Milestone {i+1}",
+                progress=0,
+                due_date=MILESTONE_DUE_DATE,
             )
 
         self.client.force_authenticate(user=self.project_manager)
@@ -409,7 +424,9 @@ class WorkflowIntegrationTests(TestCase):
         project = Project.objects.create(
             title="Error Recovery Test", owner=self.project_manager
         )
-        milestone = Milestone.objects.create(project=project, title="Test", progress=50)
+        milestone = Milestone.objects.create(
+            project=project, title="Test", progress=50, due_date=MILESTONE_DUE_DATE
+        )
 
         self.client.force_authenticate(user=self.project_manager)
 

@@ -2,6 +2,8 @@
 Tests for Elasticsearch search functionality
 """
 
+from datetime import date, timedelta
+
 import pytest
 from django.contrib.auth.models import User
 from django.test import TestCase
@@ -9,6 +11,9 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from projects.models import Activity, Milestone, Project, Role, Tag, TeamMember
+
+# Milestone.due_date is required by the model
+MILESTONE_DUE_DATE = date.today() + timedelta(days=30)
 
 
 @pytest.mark.django_db
@@ -80,12 +85,14 @@ class TestSearchAPI(TestCase):
             title="Design Phase",
             description="UI/UX design for mobile apps",
             progress=100,
+            due_date=MILESTONE_DUE_DATE,
         )
         Milestone.objects.create(
             project=self.project1,
             title="Development Phase",
             description="Implementation of mobile features",
             progress=60,
+            due_date=MILESTONE_DUE_DATE,
         )
 
         # Add team members
