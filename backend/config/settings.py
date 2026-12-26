@@ -302,6 +302,9 @@ CHANNEL_LAYERS = {
 # Security Settings (Production)
 if not DEBUG:
     SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "True") == "True"
+    # The container health check calls this path over plain HTTP from inside
+    # the container; everything else is still redirected to HTTPS.
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
     SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "True") == "True"
     CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "True") == "True"
     SECURE_HSTS_SECONDS = 31536000

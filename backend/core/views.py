@@ -2,6 +2,7 @@
 Core views
 """
 
+import logging
 from datetime import datetime, timezone
 
 from django.contrib.auth.models import User
@@ -20,6 +21,8 @@ from projects.serializers import (
     UserRegistrationSerializer,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class HealthCheckView(APIView):
     """Health check endpoint for load balancers and comprehensive system status"""
@@ -33,8 +36,10 @@ class HealthCheckView(APIView):
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")
             return {"status": "healthy", "message": "Database connected"}
-        except Exception as e:
-            return {"status": "unhealthy", "message": f"Database error: {str(e)}"}
+        except Exception:
+            # The endpoint is public: log the details, return a generic message
+            logger.exception("Health check: database unavailable")
+            return {"status": "unhealthy", "message": "Database unavailable"}
 
     def _check_cache(self):
         """Check Redis/cache connectivity"""
@@ -44,8 +49,9 @@ class HealthCheckView(APIView):
             if value == "ok":
                 return {"status": "healthy", "message": "Cache connected"}
             return {"status": "unhealthy", "message": "Cache read failed"}
-        except Exception as e:
-            return {"status": "unhealthy", "message": f"Cache error: {str(e)}"}
+        except Exception:
+            logger.exception("Health check: cache unavailable")
+            return {"status": "unhealthy", "message": "Cache unavailable"}
 
     def get(self, request):
         """Return comprehensive health status"""
