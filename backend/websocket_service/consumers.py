@@ -8,6 +8,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import User
 
+from core.consumers import parse_project_id, user_can_view_project
 from projects.models import Activity, Comment, Project
 
 
@@ -21,6 +22,18 @@ class ProjectUpdateConsumer(AsyncWebsocketConsumer):
         """Handle WebSocket connection"""
         self.project_id = self.scope["url_route"]["kwargs"]["project_id"]
         self.project_group_name = f"project_updates_{self.project_id}"
+        user = self.scope.get("user")
+
+        # Same access rule as the REST API: authenticated, and allowed to view
+        project_id = parse_project_id(self.project_id)
+        if (
+            user is None
+            or not user.is_authenticated
+            or project_id is None
+            or not await user_can_view_project(user, project_id)
+        ):
+            await self.close()
+            return
 
         # Join group
         await self.channel_layer.group_add(self.project_group_name, self.channel_name)
@@ -77,7 +90,12 @@ class NotificationConsumer(AsyncWebsocketConsumer):
 
     async def connect(self):
         """Handle WebSocket connection"""
-        self.user_id = self.scope["user"].id
+        user = self.scope.get("user")
+        if user is None or not user.is_authenticated:
+            # Anonymous users all have id None and would share one group
+            await self.close()
+            return
+        self.user_id = user.id
         self.notification_group = f"notifications_{self.user_id}"
 
         await self.channel_layer.group_add(self.notification_group, self.channel_name)
@@ -86,9 +104,10 @@ class NotificationConsumer(AsyncWebsocketConsumer):
 
     async def disconnect(self, close_code):
         """Handle WebSocket disconnection"""
-        await self.channel_layer.group_discard(
-            self.notification_group, self.channel_name
-        )
+        if hasattr(self, "notification_group"):
+            await self.channel_layer.group_discard(
+                self.notification_group, self.channel_name
+            )
 
     async def notification(self, event):
         """Handle notification from group"""
