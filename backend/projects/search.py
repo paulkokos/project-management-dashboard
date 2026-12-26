@@ -2,6 +2,7 @@
 Elasticsearch search functionality for projects
 """
 
+from django.db.models import Count, Q
 from haystack.query import SearchQuerySet
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -10,6 +11,23 @@ from rest_framework.response import Response
 
 from .models import Project
 from .serializers import ProjectListSerializer
+
+
+def accessible_projects_for(user):
+    """Non-deleted projects the user may see: all for a superuser, otherwise
+    the ones they own or are a team member of. Runs in the database, so the
+    access check does not depend on the search engine."""
+    projects = Project.objects.filter(deleted_at__isnull=True)
+    if user.is_superuser:
+        return projects
+    return projects.filter(
+        Q(owner=user) | Q(team_members_details__user=user)
+    ).distinct()
+
+
+def text_match_ids(sqs):
+    """Project ids from a search queryset, in relevance order."""
+    return [int(result.pk) for result in sqs]
 
 
 class ProjectSearchViewSet(viewsets.ViewSet):
@@ -54,71 +72,44 @@ class ProjectSearchViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Get user's accessible projects
-        user = request.user
-        if user.is_superuser:
-            accessible_projects = Project.objects.filter(
-                deleted_at__isnull=True
-            ).values_list("id", flat=True)
-        else:
-            from django.db.models import Q
+        # Text matching is the search engine's job; everything else
+        # (access, filters, counts, facets, pagination) runs in the database.
+        matched_ids = text_match_ids(
+            SearchQuerySet().models(Project).filter(content=query)
+        )
 
-            accessible_projects = (
-                Project.objects.filter(
-                    Q(owner=user) | Q(team_members_details__user=user), deleted_at__isnull=True
-                )
-                .distinct()
-                .values_list("id", flat=True)
-            )
-
-        # Perform Elasticsearch search
-        sqs = SearchQuerySet().models(Project).filter(content=query)
-
-        # Apply filters
+        projects = accessible_projects_for(request.user).filter(id__in=matched_ids)
         if status_filter:
-            sqs = sqs.filter(status=status_filter)
+            projects = projects.filter(status=status_filter)
         if health_filter:
-            sqs = sqs.filter(health=health_filter)
+            projects = projects.filter(health=health_filter)
         if owner_filter:
-            sqs = sqs.filter(owner=owner_filter)
+            projects = projects.filter(owner__username=owner_filter)
 
-        # Filter by accessible projects
-        sqs = sqs.filter(django_id__in=accessible_projects)
+        total = projects.count()
 
-        # Get total count
-        total = sqs.count()
+        def facet(field):
+            rows = (
+                projects.order_by().values(field).annotate(n=Count("id", distinct=True))
+            )
+            return {row[field]: row["n"] for row in rows}
 
-        # Get facets
-        facets = {"statuses": {}, "healths": {}, "owners": {}}
+        facets = {
+            "statuses": facet("status"),
+            "healths": facet("health"),
+            "owners": facet("owner__username"),
+        }
 
-        try:
-            faceted_results = sqs.facet("status").facet("health").facet("owner")
-            if hasattr(faceted_results, "facet_counts"):
-                if "fields" in faceted_results.facet_counts():
-                    facets["statuses"] = dict(
-                        faceted_results.facet_counts()["fields"].get("status", [])
-                    )
-                    facets["healths"] = dict(
-                        faceted_results.facet_counts()["fields"].get("health", [])
-                    )
-                    facets["owners"] = dict(
-                        faceted_results.facet_counts()["fields"].get("owner", [])
-                    )
-        except Exception:
-            # If faceting fails, continue without facets
-            pass
-
-        # Pagination
+        # Keep the search engine's relevance order, then paginate
+        rank = {project_id: i for i, project_id in enumerate(matched_ids)}
+        allowed_ids = sorted(projects.values_list("id", flat=True), key=rank.get)
         start = (page - 1) * page_size
-        end = start + page_size
-        paginated_results = sqs[start:end]
-
-        # Get actual project objects
-        result_ids = [int(result.pk) for result in paginated_results]
-        projects = (
-            Project.objects.filter(id__in=result_ids, deleted_at__isnull=True)
+        page_ids = allowed_ids[start : start + page_size]
+        projects = sorted(
+            Project.objects.filter(id__in=page_ids)
             .select_related("owner")
-            .prefetch_related("tags", "team_members")
+            .prefetch_related("tags", "team_members"),
+            key=lambda project: rank[project.id],
         )
 
         # Serialize results
@@ -153,35 +144,18 @@ class ProjectSearchViewSet(viewsets.ViewSet):
         if not query or len(query) < 2:
             return Response({"suggestions": []})
 
-        # Get user's accessible projects
-        user = request.user
-        if user.is_superuser:
-            accessible_projects = Project.objects.filter(
-                deleted_at__isnull=True
-            ).values_list("id", flat=True)
-        else:
-            from django.db.models import Q
-
-            accessible_projects = (
-                Project.objects.filter(
-                    Q(owner=user) | Q(team_members_details__user=user), deleted_at__isnull=True
-                )
-                .distinct()
-                .values_list("id", flat=True)
-            )
-
-        # Search for suggestions
-        sqs = (
-            SearchQuerySet()
-            .models(Project)
-            .filter(content__istartswith=query)
-            .filter(django_id__in=accessible_projects)[:limit]
+        matched_ids = text_match_ids(
+            SearchQuerySet().models(Project).filter(content__istartswith=query)
         )
+        rank = {project_id: i for i, project_id in enumerate(matched_ids)}
+        projects = sorted(
+            accessible_projects_for(request.user).filter(id__in=matched_ids),
+            key=lambda project: rank[project.id],
+        )[:limit]
 
-        suggestions = []
-        for result in sqs:
-            suggestions.append(
-                {"title": result.title, "id": result.pk, "type": "project"}
-            )
+        suggestions = [
+            {"title": project.title, "id": project.id, "type": "project"}
+            for project in projects
+        ]
 
         return Response({"suggestions": suggestions[:limit]})
