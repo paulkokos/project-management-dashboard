@@ -69,7 +69,8 @@ services:
     container_name: project_dashboard_backend
     environment:
       DEBUG: ${DEBUG:-False}
-      SECRET_KEY: ${SECRET_KEY:-django-insecure-change-me}
+      # Required: the backend refuses to start with DEBUG=False and no real key
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env, see .env.production.example}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,backend,localhost:8000}
       DB_ENGINE: django.db.backends.postgresql
       DB_NAME: ${DB_NAME:-project_management_db}
@@ -97,8 +98,7 @@ services:
       elasticsearch:
         condition: service_healthy
     command: >
-      sh -c "python manage.py makemigrations --noinput &&
-             python manage.py migrate --noinput &&
+      sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
              python manage.py seed_database &&
              daphne -b 0.0.0.0 -p 8000 config.asgi:application"
@@ -108,7 +108,8 @@ services:
       - app_network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/"]
+      # Same check as the image: urlopen fails on any non-2xx answer
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -131,7 +132,8 @@ services:
       - app_network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      # node:alpine has wget (busybox) but no curl
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/"]
       interval: 30s
       timeout: 10s
       retries: 3
